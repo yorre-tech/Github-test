@@ -1,0 +1,1314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Shadow Dungeon</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a0f;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Courier New', monospace;
+    color: #e0e0e0;
+    overflow: hidden;
+  }
+  #gameContainer {
+    position: relative;
+    border: 2px solid #333;
+    box-shadow: 0 0 40px rgba(100,50,200,0.4);
+  }
+  canvas { display: block; }
+  #ui {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    pointer-events: none;
+  }
+  #hud {
+    position: absolute;
+    top: 10px; left: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .bar-container {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: bold;
+  }
+  .bar-label { width: 26px; text-align: right; }
+  .bar-bg {
+    width: 140px; height: 12px;
+    background: #1a1a2e;
+    border: 1px solid #444;
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .bar-fill { height: 100%; transition: width 0.15s ease; border-radius: 1px; }
+  #hpBar   .bar-fill { background: linear-gradient(90deg, #c0392b, #e74c3c); }
+  #xpBar   .bar-fill { background: linear-gradient(90deg, #8e44ad, #9b59b6); }
+  .bar-val { font-size: 10px; color: #aaa; min-width: 50px; }
+  #statsBox {
+    position: absolute;
+    top: 10px; right: 10px;
+    background: rgba(10,10,20,0.85);
+    border: 1px solid #333;
+    border-radius: 4px;
+    padding: 8px 12px;
+    font-size: 11px;
+    line-height: 1.7;
+  }
+  #minimap {
+    position: absolute;
+    bottom: 10px; right: 10px;
+    border: 1px solid #555;
+    background: rgba(0,0,0,0.7);
+    image-rendering: pixelated;
+  }
+  #msgLog {
+    position: absolute;
+    bottom: 10px; left: 10px;
+    width: 280px;
+    font-size: 11px;
+    line-height: 1.5;
+    opacity: 0.85;
+  }
+  .msg { animation: fadeMsg 4s forwards; }
+  @keyframes fadeMsg { 0%,70%{opacity:1} 100%{opacity:0} }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.88);
+    z-index: 10;
+  }
+  #overlay h1 {
+    font-size: 52px;
+    letter-spacing: 6px;
+    color: #c0a060;
+    text-shadow: 0 0 30px #8b6914, 0 0 60px #5a4008;
+    margin-bottom: 8px;
+  }
+  #overlay .subtitle {
+    font-size: 14px; color: #888; margin-bottom: 32px; letter-spacing: 2px;
+  }
+  #overlay .btn {
+    margin: 6px;
+    padding: 12px 36px;
+    font-family: 'Courier New', monospace;
+    font-size: 15px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    background: transparent;
+    border: 2px solid #c0a060;
+    color: #c0a060;
+    cursor: pointer;
+    transition: all 0.2s;
+    pointer-events: all;
+  }
+  #overlay .btn:hover { background: #c0a060; color: #0a0a0f; }
+  #overlay .controls {
+    margin-top: 20px;
+    font-size: 11px;
+    color: #666;
+    text-align: center;
+    line-height: 2;
+  }
+  #overlay .controls span { color: #aaa; }
+  .hidden { display: none !important; }
+  #floorBanner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 32px;
+    font-weight: bold;
+    color: #c0a060;
+    letter-spacing: 4px;
+    text-shadow: 0 0 20px #8b6914;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<div id="gameContainer">
+  <canvas id="gameCanvas" width="900" height="600"></canvas>
+  <div id="ui">
+    <div id="hud">
+      <div class="bar-container" id="hpBar">
+        <span class="bar-label" style="color:#e74c3c">HP</span>
+        <div class="bar-bg"><div class="bar-fill" id="hpFill" style="width:100%"></div></div>
+        <span class="bar-val" id="hpVal">100/100</span>
+      </div>
+      <div class="bar-container" id="xpBar">
+        <span class="bar-label" style="color:#9b59b6">XP</span>
+        <div class="bar-bg"><div class="bar-fill" id="xpFill" style="width:0%"></div></div>
+        <span class="bar-val" id="xpVal">0/100</span>
+      </div>
+    </div>
+    <div id="statsBox">
+      <div id="statLevel">LVL <span style="color:#f39c12">1</span></div>
+      <div id="statAtk">ATK <span>10</span></div>
+      <div id="statDef">DEF <span>2</span></div>
+      <div id="statFloor">FLOOR <span style="color:#3498db">1</span>/5</div>
+      <div id="statScore">SCORE <span style="color:#2ecc71">0</span></div>
+    </div>
+    <canvas id="minimap" width="120" height="90"></canvas>
+    <div id="msgLog"></div>
+    <div id="floorBanner"></div>
+  </div>
+  <div id="overlay">
+    <h1>SHADOW DUNGEON</h1>
+    <div class="subtitle">DESCEND INTO DARKNESS</div>
+    <button class="btn" onclick="startGame()">BEGIN QUEST</button>
+    <div class="controls">
+      <span>WASD / Arrows</span> — Move &nbsp;|&nbsp;
+      <span>Space / Z</span> — Attack<br>
+      <span>Shift</span> — Dodge Roll &nbsp;|&nbsp;
+      <span>E</span> — Use Item / Open Chest<br>
+      Defeat the <span>Dragon</span> on Floor 5 to win!
+    </div>
+  </div>
+</div>
+
+<script>
+// =====================================================================
+//  SHADOW DUNGEON — Full JavaScript Action RPG
+// =====================================================================
+
+const canvas = document.getElementById('gameCanvas');
+const ctx    = canvas.getContext('2d');
+const mmCanvas = document.getElementById('minimap');
+const mmCtx    = mmCanvas.getContext('2d');
+
+const W = canvas.width;
+const H = canvas.height;
+const TS = 32; // tile size
+const DW = 64; // dungeon width in tiles
+const DH = 48; // dungeon height in tiles
+
+// ====================== AUDIO ======================
+const AC = new (window.AudioContext || window.webkitAudioContext)();
+
+function playTone(freq, type, vol, dur, startFreq) {
+  try {
+    const osc = AC.createOscillator();
+    const gain = AC.createGain();
+    osc.connect(gain); gain.connect(AC.destination);
+    osc.type = type || 'square';
+    if (startFreq) {
+      osc.frequency.setValueAtTime(startFreq, AC.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(freq, AC.currentTime + dur * 0.5);
+    } else {
+      osc.frequency.setValueAtTime(freq, AC.currentTime);
+    }
+    gain.gain.setValueAtTime(vol || 0.15, AC.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur);
+    osc.start(); osc.stop(AC.currentTime + dur);
+  } catch(e) {}
+}
+
+const SFX = {
+  attack:  () => { playTone(220, 'sawtooth', 0.12, 0.08); playTone(180, 'square', 0.08, 0.06); },
+  hit:     () => playTone(100, 'sawtooth', 0.18, 0.12, 300),
+  pickup:  () => { playTone(880, 'sine', 0.1, 0.1); playTone(1320, 'sine', 0.1, 0.1); },
+  levelup: () => { [523,659,784,1047].forEach((f,i) => setTimeout(()=>playTone(f,'sine',0.15,0.2), i*80)); },
+  stairs:  () => { [784,659,523,392].forEach((f,i) => setTimeout(()=>playTone(f,'triangle',0.12,0.15), i*70)); },
+  death:   () => { playTone(200, 'sawtooth', 0.2, 0.4, 400); setTimeout(()=>playTone(100,'sawtooth',0.15,0.5),200); },
+  chest:   () => { playTone(440, 'sine', 0.12, 0.15); setTimeout(()=>playTone(660,'sine',0.12,0.15),100); },
+  dodge:   () => playTone(600, 'sine', 0.08, 0.08, 800),
+  bosshit: () => { playTone(60, 'sawtooth', 0.25, 0.25, 120); },
+  win:     () => { [523,659,784,1047,784,659,523].forEach((f,i) => setTimeout(()=>playTone(f,'sine',0.15,0.25), i*100)); },
+};
+
+// ====================== UTILS ======================
+function rng(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function rectOverlap(a, b, margin = 0) {
+  return a.x < b.x + b.w + margin && a.x + a.w + margin > b.x &&
+         a.y < b.y + b.h + margin && a.y + a.h + margin > b.y;
+}
+
+// ====================== INPUT ======================
+const keys = {};
+const justPressed = {};
+let mouseX = 0, mouseY = 0;
+
+document.addEventListener('keydown', e => {
+  if (!keys[e.code]) justPressed[e.code] = true;
+  keys[e.code] = true;
+  if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+canvas.addEventListener('mousemove', e => {
+  const r = canvas.getBoundingClientRect();
+  mouseX = e.clientX - r.left;
+  mouseY = e.clientY - r.top;
+});
+
+function consumeKey(code) {
+  const v = justPressed[code];
+  justPressed[code] = false;
+  return v;
+}
+
+function isAttack() {
+  if (consumeKey('Space') || consumeKey('KeyZ')) return true;
+  return false;
+}
+function isDodge() { return consumeKey('ShiftLeft') || consumeKey('ShiftRight'); }
+function isInteract() { return consumeKey('KeyE'); }
+
+// ====================== PARTICLES ======================
+const particles = [];
+
+function spawnParticle(x, y, opts = {}) {
+  particles.push({
+    x, y,
+    vx: opts.vx !== undefined ? opts.vx : (Math.random() - 0.5) * (opts.spread || 3),
+    vy: opts.vy !== undefined ? opts.vy : (Math.random() - 0.5) * (opts.spread || 3) - (opts.rise || 0),
+    life: 1,
+    decay: opts.decay || 0.04,
+    size: opts.size || rng(3, 7),
+    color: opts.color || '#e74c3c',
+    grav: opts.grav || 0,
+    fade: opts.fade !== false,
+  });
+}
+
+function spawnBlood(x, y, n = 6) {
+  for (let i = 0; i < n; i++)
+    spawnParticle(x, y, { color: '#c0392b', size: rng(2,5), spread: 4, grav: 0.1 });
+}
+
+function spawnXPOrbs(x, y, n = 4) {
+  for (let i = 0; i < n; i++)
+    spawnParticle(x, y, { color: '#9b59b6', size: rng(3,6), spread: 3, decay: 0.02 });
+}
+
+function spawnPickup(x, y) {
+  for (let i = 0; i < 8; i++)
+    spawnParticle(x, y, { color: '#f1c40f', size: rng(2,4), spread: 4, decay: 0.05 });
+}
+
+function updateParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy;
+    p.vy += p.grav;
+    p.life -= p.decay;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+function drawParticles(camX, camY) {
+  for (const p of particles) {
+    ctx.globalAlpha = p.fade ? Math.max(0, p.life) : 1;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x - camX, p.y - camY, p.size * p.life, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ====================== SCREEN SHAKE ======================
+let shakeX = 0, shakeY = 0, shakeMag = 0;
+
+function shake(mag) { shakeMag = Math.max(shakeMag, mag); }
+
+function updateShake() {
+  if (shakeMag > 0.3) {
+    shakeX = (Math.random() - 0.5) * shakeMag;
+    shakeY = (Math.random() - 0.5) * shakeMag;
+    shakeMag *= 0.8;
+  } else { shakeX = 0; shakeY = 0; shakeMag = 0; }
+}
+
+// ====================== DUNGEON GENERATOR ======================
+// BSP-based room placement
+function generateDungeon(floor) {
+  const map = Array.from({length: DH}, () => new Uint8Array(DW).fill(2)); // all walls
+  const rooms = [];
+
+  function splitNode(node, depth) {
+    if (depth === 0 || node.w < 14 || node.h < 14) return;
+    const splitH = node.w > node.h;
+    if (splitH) {
+      const split = rng(node.x + 6, node.x + node.w - 6);
+      node.left  = { x: node.x, y: node.y, w: split - node.x, h: node.h };
+      node.right = { x: split,  y: node.y, w: node.x + node.w - split, h: node.h };
+    } else {
+      const split = rng(node.y + 6, node.y + node.h - 6);
+      node.left  = { x: node.x, y: node.y, w: node.w, h: split - node.y };
+      node.right = { x: node.x, y: split,  w: node.w, h: node.y + node.h - split };
+    }
+    splitNode(node.left, depth - 1);
+    splitNode(node.right, depth - 1);
+  }
+
+  function createRooms(node) {
+    if (!node.left && !node.right) {
+      const margin = 2;
+      const rw = rng(6, Math.min(14, node.w - margin * 2));
+      const rh = rng(5, Math.min(10, node.h - margin * 2));
+      const rx = rng(node.x + margin, node.x + node.w - rw - margin);
+      const ry = rng(node.y + margin, node.y + node.h - rh - margin);
+      node.room = { x: rx, y: ry, w: rw, h: rh };
+      rooms.push(node.room);
+      for (let y = ry; y < ry + rh; y++)
+        for (let x = rx; x < rx + rw; x++)
+          map[y][x] = 1;
+    } else {
+      createRooms(node.left);
+      createRooms(node.right);
+    }
+  }
+
+  function connectRooms(node) {
+    if (!node.left || !node.right) return;
+    connectRooms(node.left);
+    connectRooms(node.right);
+    const lr = getRoom(node.left);
+    const rr = getRoom(node.right);
+    if (!lr || !rr) return;
+    const ax = Math.floor(lr.x + lr.w / 2);
+    const ay = Math.floor(lr.y + lr.h / 2);
+    const bx = Math.floor(rr.x + rr.w / 2);
+    const by = Math.floor(rr.y + rr.h / 2);
+    // horizontal then vertical
+    const mx = Math.min(ax, bx), mxe = Math.max(ax, bx);
+    for (let x = mx; x <= mxe; x++) { if (map[ay][x] === 2) map[ay][x] = 1; }
+    const my = Math.min(ay, by), mye = Math.max(ay, by);
+    for (let y = my; y <= mye; y++) { if (map[y][bx] === 2) map[y][bx] = 1; }
+  }
+
+  function getRoom(node) {
+    if (node.room) return node.room;
+    const l = node.left  ? getRoom(node.left)  : null;
+    const r = node.right ? getRoom(node.right) : null;
+    return l || r;
+  }
+
+  const root = { x: 1, y: 1, w: DW - 2, h: DH - 2 };
+  splitNode(root, 5);
+  createRooms(root);
+  connectRooms(root);
+
+  // Place stairs in last room
+  const stairRoom = rooms[rooms.length - 1];
+  const sx = Math.floor(stairRoom.x + stairRoom.w / 2);
+  const sy = Math.floor(stairRoom.y + stairRoom.h / 2);
+  map[sy][sx] = 4; // stairs tile
+
+  return { map, rooms };
+}
+
+// ====================== ITEMS ======================
+const ITEM_DEFS = {
+  healthPotion: { name: 'Health Potion', color: '#e74c3c', symbol: '+', glow: '#ff6b6b',
+    use(p) { const h = Math.floor(p.maxHp * 0.4 + 10); p.hp = Math.min(p.maxHp, p.hp + h); addMsg(`Restored ${h} HP!`, '#e74c3c'); SFX.pickup(); } },
+  bigPotion:    { name: 'Elixir',        color: '#e74c3c', symbol: '✦', glow: '#ff0055',
+    use(p) { p.hp = p.maxHp; addMsg('Fully restored!', '#e74c3c'); SFX.pickup(); } },
+  atkUp:        { name: 'Power Gem',     color: '#e67e22', symbol: '▲', glow: '#ff9f43',
+    use(p) { p.atk += 4; addMsg('Attack +4!', '#e67e22'); SFX.levelup(); } },
+  defUp:        { name: 'Iron Shard',    color: '#3498db', symbol: '◆', glow: '#74b9ff',
+    use(p) { p.def += 3; addMsg('Defense +3!', '#3498db'); SFX.pickup(); } },
+  speedGem:     { name: 'Wind Crystal',  color: '#2ecc71', symbol: '◉', glow: '#00b894',
+    use(p) { p.speed = Math.min(p.speed + 0.3, 4.5); addMsg('Speed up!', '#2ecc71'); SFX.pickup(); } },
+  sword:        { name: 'Enchanted Sword',color:'#f1c40f', symbol: '⚔', glow: '#fdcb6e',
+    use(p) { p.atk += 8; p.atkRange += 4; addMsg('New sword! ATK +8, Range +4!', '#f1c40f'); SFX.levelup(); } },
+  shield:       { name: 'Magic Shield',  color: '#9b59b6', symbol: '🛡', glow: '#a29bfe',
+    use(p) { p.def += 6; p.maxHp += 20; p.hp += 20; addMsg('Shield! DEF +6, MaxHP +20!', '#9b59b6'); SFX.levelup(); } },
+};
+
+const ITEM_TABLE = [
+  ['healthPotion', 40], ['atkUp', 15], ['defUp', 15],
+  ['speedGem', 10], ['sword', 8], ['shield', 7], ['bigPotion', 5],
+];
+
+function randomItemKey() {
+  const total = ITEM_TABLE.reduce((s,[,w]) => s + w, 0);
+  let r = Math.random() * total;
+  for (const [k, w] of ITEM_TABLE) { r -= w; if (r <= 0) return k; }
+  return 'healthPotion';
+}
+
+class Item {
+  constructor(x, y, key) {
+    this.x = x; this.y = y;
+    this.key = key;
+    this.def = ITEM_DEFS[key];
+    this.w = 20; this.h = 20;
+    this.bob = Math.random() * Math.PI * 2;
+    this.alive = true;
+  }
+  update() { this.bob += 0.05; }
+  draw(cx, cy) {
+    const sx = this.x - cx;
+    const sy = this.y - cy + Math.sin(this.bob) * 3;
+    // glow
+    const grd = ctx.createRadialGradient(sx, sy, 0, sx, sy, 18);
+    grd.addColorStop(0, this.def.glow + 'aa');
+    grd.addColorStop(1, 'transparent');
+    ctx.fillStyle = grd;
+    ctx.beginPath(); ctx.arc(sx, sy, 18, 0, Math.PI * 2); ctx.fill();
+    // item bg
+    ctx.fillStyle = this.def.color;
+    ctx.beginPath(); ctx.arc(sx, sy, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 11px Courier New';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(this.def.symbol, sx, sy);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
+}
+
+// ====================== ENEMY ======================
+const ENEMY_DEFS = {
+  goblin:   { name:'Goblin',   hp:22,  atk:6,  def:1,  xp:15, spd:1.6, col:'#27ae60', sz:13, range:22 },
+  skeleton: { name:'Skeleton', hp:40,  atk:9,  def:3,  xp:28, spd:1.1, col:'#bdc3c7', sz:14, range:25 },
+  troll:    { name:'Troll',    hp:90,  atk:18, def:7,  xp:55, spd:0.75,col:'#6c3483', sz:20, range:30 },
+  demon:    { name:'Demon',    hp:65,  atk:14, def:5,  xp:45, spd:1.9, col:'#c0392b', sz:15, range:22 },
+  dragon:   { name:'Dragon',   hp:350, atk:28, def:12, xp:500,spd:1.2, col:'#e67e22', sz:28, range:40, boss:true },
+};
+
+class Enemy {
+  constructor(x, y, type) {
+    const d = ENEMY_DEFS[type];
+    Object.assign(this, d);
+    this.type = type;
+    this.x = x; this.y = y;
+    this.maxHp = d.hp;
+    this.w = d.sz * 2; this.h = d.sz * 2;
+    this.alive = true;
+    this.hitTimer = 0;
+    this.atkTimer = 0;
+    this.state = 'wander';
+    this.wanderAngle = Math.random() * Math.PI * 2;
+    this.wanderTimer = rng(30, 90);
+    this.alertTimer = 0;
+    this.vx = 0; this.vy = 0;
+    this.lastSeen = null;
+    this.id = Math.random();
+    // boss-specific
+    if (d.boss) { this.phase = 1; this.phaseChanged = false; this.enrageTimer = 0; }
+  }
+
+  get cx() { return this.x; }
+  get cy() { return this.y; }
+
+  update(player, map) {
+    if (!this.alive) return;
+    if (this.hitTimer > 0) this.hitTimer--;
+    if (this.atkTimer > 0) this.atkTimer--;
+
+    const dx = player.x - this.x;
+    const dy = player.y - this.y;
+    const d = Math.hypot(dx, dy);
+
+    // Boss phase 2 at 50% hp
+    if (this.boss && this.hp <= this.maxHp / 2 && !this.phaseChanged) {
+      this.phaseChanged = true; this.phase = 2;
+      this.spd *= 1.5; this.atk = Math.floor(this.atk * 1.3);
+      shake(12);
+      addMsg('The Dragon RAGES!', '#e67e22');
+    }
+
+    const sightRange = this.boss ? 350 : 200;
+    const chaseRange = this.boss ? 400 : 260;
+
+    if (d < sightRange) {
+      this.state = 'chase';
+      this.alertTimer = 120;
+      this.lastSeen = { x: player.x, y: player.y };
+    } else if (this.alertTimer > 0) {
+      this.alertTimer--;
+      this.state = 'chase';
+    } else {
+      this.state = 'wander';
+    }
+
+    let spd = this.spd;
+    if (this.type === 'demon' && d < 80) spd *= 1.5; // demon dashes close
+
+    if (this.state === 'chase' && this.lastSeen) {
+      const tdx = this.lastSeen.x - this.x;
+      const tdy = this.lastSeen.y - this.y;
+      const td = Math.hypot(tdx, tdy);
+      if (td > 5) {
+        this.vx = (tdx / td) * spd;
+        this.vy = (tdy / td) * spd;
+      }
+    } else {
+      // wander
+      this.wanderTimer--;
+      if (this.wanderTimer <= 0) {
+        this.wanderAngle += (Math.random() - 0.5) * Math.PI;
+        this.wanderTimer = rng(40, 100);
+      }
+      this.vx = Math.cos(this.wanderAngle) * spd * 0.5;
+      this.vy = Math.sin(this.wanderAngle) * spd * 0.5;
+    }
+
+    // Move with wall collision
+    const nx = this.x + this.vx;
+    const ny = this.y + this.vy;
+    if (!wallAt(map, nx, this.y, this.sz)) this.x = nx;
+    else { this.wanderAngle += Math.PI * 0.5; }
+    if (!wallAt(map, this.x, ny, this.sz)) this.y = ny;
+    else { this.wanderAngle += Math.PI * 0.5; }
+
+    // Attack player
+    if (d < this.range + 16 && this.atkTimer <= 0) {
+      const dmg = Math.max(1, this.atk - player.def + rng(-2, 3));
+      player.takeDamage(dmg);
+      this.atkTimer = this.boss ? 50 : 70;
+      if (this.boss) SFX.bosshit(); else SFX.hit();
+    }
+  }
+
+  takeDamage(dmg) {
+    this.hp -= dmg; this.hitTimer = 12;
+    if (this.hp <= 0) { this.hp = 0; this.alive = false; }
+  }
+
+  draw(cx, cy) {
+    const sx = this.x - cx;
+    const sy = this.y - cy;
+    const sz = this.sz;
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + sz * 0.9, sz * 0.8, sz * 0.25, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hurt flash
+    if (this.hitTimer > 0 && Math.floor(this.hitTimer / 2) % 2 === 0) {
+      ctx.fillStyle = '#ffffff';
+    } else {
+      ctx.fillStyle = this.col;
+      if (this.boss && this.phase === 2) ctx.fillStyle = '#ff4500';
+    }
+
+    if (this.boss) {
+      // Dragon body
+      ctx.save();
+      ctx.translate(sx, sy);
+      // body
+      ctx.fillStyle = this.hitTimer > 0 ? '#fff' : (this.phase === 2 ? '#ff4500' : '#e67e22');
+      ctx.beginPath();
+      ctx.ellipse(0, 0, sz, sz * 0.85, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // wings
+      ctx.fillStyle = this.phase === 2 ? '#8b0000' : '#d35400';
+      ctx.beginPath();
+      ctx.moveTo(-sz * 0.5, -sz * 0.3);
+      ctx.quadraticCurveTo(-sz * 2, -sz * 1.2, -sz * 1.5, sz * 0.5);
+      ctx.quadraticCurveTo(-sz, sz * 0.3, -sz * 0.5, sz * 0.1);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(sz * 0.5, -sz * 0.3);
+      ctx.quadraticCurveTo(sz * 2, -sz * 1.2, sz * 1.5, sz * 0.5);
+      ctx.quadraticCurveTo(sz, sz * 0.3, sz * 0.5, sz * 0.1);
+      ctx.fill();
+      // eyes
+      ctx.fillStyle = '#f1c40f';
+      ctx.beginPath(); ctx.arc(-sz*0.3, -sz*0.2, 5, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sz*0.3, -sz*0.2, 5, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#000';
+      ctx.beginPath(); ctx.arc(-sz*0.3+1, -sz*0.2, 2, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sz*0.3+1, -sz*0.2, 2, 0, Math.PI*2); ctx.fill();
+      ctx.restore();
+    } else {
+      // Regular enemy body
+      ctx.beginPath();
+      ctx.arc(sx, sy, sz, 0, Math.PI * 2);
+      ctx.fill();
+
+      // face details
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.beginPath(); ctx.arc(sx - sz*0.3, sy - sz*0.2, sz*0.15, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx + sz*0.3, sy - sz*0.2, sz*0.15, 0, Math.PI*2); ctx.fill();
+
+      // skeleton special
+      if (this.type === 'skeleton') {
+        ctx.strokeStyle = '#7f8c8d';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sx - sz*0.3, sy + sz*0.3);
+        for (let i = 0; i <= 5; i++) ctx.lineTo(sx - sz*0.3 + (i * sz*0.6/5), sy + sz*0.3 + (i%2)*3);
+        ctx.stroke();
+      }
+    }
+
+    // HP bar above enemy
+    const bw = sz * 2.5;
+    const bx = sx - bw / 2;
+    const by = sy - sz - 14;
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(bx, by, bw, 6);
+    const hpPct = this.hp / this.maxHp;
+    ctx.fillStyle = hpPct > 0.5 ? '#2ecc71' : hpPct > 0.25 ? '#f39c12' : '#e74c3c';
+    ctx.fillRect(bx, by, bw * hpPct, 6);
+
+    if (this.boss) {
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 9px Courier New';
+      ctx.textAlign = 'center';
+      ctx.fillText('DRAGON', sx, by - 4);
+      ctx.textAlign = 'left';
+    }
+  }
+}
+
+// ====================== PLAYER ======================
+class Player {
+  constructor(x, y) {
+    this.x = x; this.y = y;
+    this.w = 24; this.h = 24;
+    this.hp = 100; this.maxHp = 100;
+    this.atk = 12; this.def = 3;
+    this.speed = 3.2;
+    this.atkRange = 40;
+    this.atkTimer = 0;
+    this.atkAnim = 0;
+    this.atkAngle = 0;
+    this.hitTimer = 0;
+    this.invTimer = 0;
+    this.dodgeTimer = 0;
+    this.dodgeDir = {x:1,y:0};
+    this.alive = true;
+    this.xp = 0; this.level = 1;
+    this.xpToNext = 100;
+    this.score = 0;
+    this.facing = {x:1, y:0};
+    this.animTick = 0;
+    this.trail = [];
+  }
+
+  takeDamage(dmg) {
+    if (this.invTimer > 0 || this.dodgeTimer > 0) return;
+    this.hp -= dmg;
+    this.hitTimer = 20;
+    this.invTimer = 45;
+    shake(8);
+    spawnBlood(this.x, this.y, 4);
+    if (this.hp <= 0) { this.hp = 0; this.alive = false; SFX.death(); }
+  }
+
+  gainXP(amount) {
+    this.xp += amount;
+    while (this.xp >= this.xpToNext) {
+      this.xp -= this.xpToNext;
+      this.level++;
+      this.xpToNext = Math.floor(this.xpToNext * 1.5);
+      this.maxHp += 15;
+      this.hp = Math.min(this.maxHp, this.hp + 30);
+      this.atk += 2; this.def += 1;
+      SFX.levelup();
+      addMsg(`Level Up! Now level ${this.level}!`, '#f1c40f');
+      shake(6);
+      for (let i = 0; i < 12; i++)
+        spawnParticle(this.x, this.y, { color: '#f1c40f', spread: 5, decay: 0.02, size: rng(4,8) });
+    }
+  }
+
+  update(map, enemies, items) {
+    this.animTick++;
+    if (this.atkTimer > 0) this.atkTimer--;
+    if (this.atkAnim > 0) this.atkAnim--;
+    if (this.hitTimer > 0) this.hitTimer--;
+    if (this.invTimer > 0) this.invTimer--;
+
+    // Dodge roll
+    if (this.dodgeTimer > 0) {
+      this.dodgeTimer--;
+      const spd = 7 * (this.dodgeTimer / 18);
+      const nx = this.x + this.dodgeDir.x * spd;
+      const ny = this.y + this.dodgeDir.y * spd;
+      if (!wallAt(map, nx, this.y, 12)) this.x = nx;
+      if (!wallAt(map, this.x, ny, 12)) this.y = ny;
+      // trail
+      this.trail.push({x: this.x, y: this.y, life: 1});
+      return;
+    }
+
+    // Movement
+    let mx = 0, my = 0;
+    if (keys['ArrowLeft']  || keys['KeyA']) mx -= 1;
+    if (keys['ArrowRight'] || keys['KeyD']) mx += 1;
+    if (keys['ArrowUp']    || keys['KeyW']) my -= 1;
+    if (keys['ArrowDown']  || keys['KeyS']) my += 1;
+
+    if (mx !== 0 || my !== 0) {
+      const len = Math.hypot(mx, my);
+      mx /= len; my /= len;
+      this.facing = {x: mx, y: my};
+      const nx = this.x + mx * this.speed;
+      const ny = this.y + my * this.speed;
+      if (!wallAt(map, nx, this.y, 12)) this.x = nx;
+      if (!wallAt(map, this.x, ny, 12)) this.y = ny;
+    }
+
+    // Dodge
+    if (isDodge() && this.dodgeTimer <= 0) {
+      this.dodgeTimer = 18;
+      this.dodgeDir = { x: this.facing.x || 1, y: this.facing.y };
+      this.invTimer = 22;
+      SFX.dodge();
+      spawnParticle(this.x, this.y, { color: '#74b9ff', spread: 3, decay: 0.06, size: 8 });
+    }
+
+    // Attack
+    if (isAttack() && this.atkTimer <= 0) {
+      this.atkTimer = 28;
+      this.atkAnim = 20;
+      this.atkAngle = Math.atan2(this.facing.y, this.facing.x);
+      SFX.attack();
+
+      for (const e of enemies) {
+        if (!e.alive) continue;
+        const dx = e.x - this.x;
+        const dy = e.y - this.y;
+        const d = Math.hypot(dx, dy);
+        if (d < this.atkRange + e.sz) {
+          // check angle
+          const angle = Math.atan2(dy, dx);
+          let diff = Math.abs(angle - this.atkAngle);
+          if (diff > Math.PI) diff = Math.PI * 2 - diff;
+          if (diff < 1.1) {
+            const dmg = Math.max(1, this.atk - e.def + rng(-3, 5));
+            e.takeDamage(dmg);
+            spawnBlood(e.x, e.y);
+            shake(4);
+            spawnParticle(e.x, e.y, { color: '#f39c12', spread: 2, decay: 0.08, size: 5 });
+
+            if (!e.alive) {
+              this.score += e.xp * this.level;
+              this.gainXP(e.xp);
+              spawnXPOrbs(e.x, e.y, 5);
+              addMsg(`${e.name} slain! +${e.xp} XP`, '#9b59b6');
+            }
+          }
+        }
+      }
+    }
+
+    // Items auto-pickup
+    for (const item of items) {
+      if (!item.alive) continue;
+      if (dist(this, item) < 22) {
+        item.def.use(this);
+        item.alive = false;
+        spawnPickup(item.x, item.y);
+        this.score += 10;
+      }
+    }
+
+    // Fade old trail
+    for (let i = this.trail.length - 1; i >= 0; i--) {
+      this.trail[i].life -= 0.12;
+      if (this.trail[i].life <= 0) this.trail.splice(i, 1);
+    }
+  }
+
+  draw(cx, cy) {
+    const sx = this.x - cx;
+    const sy = this.y - cy;
+
+    // Dodge trail
+    for (const t of this.trail) {
+      ctx.globalAlpha = t.life * 0.4;
+      ctx.fillStyle = '#74b9ff';
+      ctx.beginPath(); ctx.arc(t.x - cx, t.y - cy, 12, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath(); ctx.ellipse(sx, sy + 14, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Invulnerability flash
+    if (this.invTimer > 0 && Math.floor(this.invTimer / 4) % 2 === 1) {
+      ctx.globalAlpha = 0.4;
+    }
+
+    // Body
+    ctx.fillStyle = this.hitTimer > 0 ? '#fff' : '#3498db';
+    ctx.beginPath(); ctx.arc(sx, sy, 13, 0, Math.PI * 2); ctx.fill();
+
+    // Armor plate
+    ctx.fillStyle = '#2c3e50';
+    ctx.beginPath(); ctx.arc(sx, sy + 2, 9, 0, Math.PI); ctx.fill();
+    ctx.fillStyle = '#7f8c8d';
+    ctx.fillRect(sx - 5, sy - 2, 10, 4);
+
+    // Eyes
+    const ex = this.facing.x * 5;
+    const ey = this.facing.y * 5;
+    ctx.fillStyle = '#f1c40f';
+    ctx.beginPath(); ctx.arc(sx + ex * 0.8 - this.facing.y * 3, sy + ey * 0.8, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(sx + ex * 0.8 + this.facing.y * 3, sy + ey * 0.8, 3, 0, Math.PI * 2); ctx.fill();
+
+    ctx.globalAlpha = 1;
+
+    // Attack slash arc
+    if (this.atkAnim > 0) {
+      const t = 1 - this.atkAnim / 20;
+      const alpha = (1 - t) * 0.7;
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = '#f1c40f';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(sx, sy, this.atkRange * 0.85, this.atkAngle - 0.9, this.atkAngle + 0.9);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+// ====================== WALL COLLISION ======================
+function wallAt(map, x, y, radius) {
+  const checks = [
+    [x - radius, y - radius], [x + radius, y - radius],
+    [x - radius, y + radius], [x + radius, y + radius],
+    [x, y - radius], [x, y + radius],
+    [x - radius, y], [x + radius, y],
+  ];
+  for (const [cx, cy] of checks) {
+    const tx = Math.floor(cx / TS);
+    const ty = Math.floor(cy / TS);
+    if (tx < 0 || ty < 0 || tx >= DW || ty >= DH) return true;
+    const t = map[ty][tx];
+    if (t === 2) return true;
+  }
+  return false;
+}
+
+// ====================== MESSAGE LOG ======================
+const messages = [];
+const msgLog = document.getElementById('msgLog');
+
+function addMsg(text, color = '#e0e0e0') {
+  messages.push({ text, color, id: Date.now() + Math.random() });
+  if (messages.length > 5) messages.shift();
+  renderMsgs();
+}
+
+function renderMsgs() {
+  msgLog.innerHTML = messages.map(m =>
+    `<div style="color:${m.color};">${m.text}</div>`
+  ).join('');
+}
+
+// ====================== HUD UPDATE ======================
+function updateHUD(player) {
+  document.getElementById('hpFill').style.width = (player.hp / player.maxHp * 100) + '%';
+  document.getElementById('hpVal').textContent = `${Math.ceil(player.hp)}/${player.maxHp}`;
+  document.getElementById('xpFill').style.width = (player.xp / player.xpToNext * 100) + '%';
+  document.getElementById('xpVal').textContent = `${player.xp}/${player.xpToNext}`;
+  document.getElementById('statLevel').innerHTML = `LVL <span style="color:#f39c12">${player.level}</span>`;
+  document.getElementById('statAtk').innerHTML = `ATK <span>${player.atk}</span>`;
+  document.getElementById('statDef').innerHTML = `DEF <span>${player.def}</span>`;
+  document.getElementById('statFloor').innerHTML = `FLOOR <span style="color:#3498db">${currentFloor}</span>/5`;
+  document.getElementById('statScore').innerHTML = `SCORE <span style="color:#2ecc71">${player.score}</span>`;
+}
+
+// ====================== MINIMAP ======================
+function drawMinimap(map, player, enemies, items) {
+  const mw = mmCanvas.width;
+  const mh = mmCanvas.height;
+  const scx = mw / DW;
+  const scy = mh / DH;
+
+  mmCtx.fillStyle = '#060608';
+  mmCtx.fillRect(0, 0, mw, mh);
+
+  for (let y = 0; y < DH; y++) {
+    for (let x = 0; x < DW; x++) {
+      const t = map[y][x];
+      if (t === 1) mmCtx.fillStyle = '#2c2c3e';
+      else if (t === 4) mmCtx.fillStyle = '#3498db';
+      else continue;
+      mmCtx.fillRect(Math.floor(x * scx), Math.floor(y * scy), Math.ceil(scx), Math.ceil(scy));
+    }
+  }
+
+  // Items
+  mmCtx.fillStyle = '#f1c40f';
+  for (const it of items) {
+    if (!it.alive) continue;
+    mmCtx.fillRect(Math.floor(it.x / TS * scx) - 1, Math.floor(it.y / TS * scy) - 1, 2, 2);
+  }
+
+  // Enemies
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    mmCtx.fillStyle = e.boss ? '#e67e22' : '#e74c3c';
+    mmCtx.fillRect(Math.floor(e.x / TS * scx) - 1, Math.floor(e.y / TS * scy) - 1, 3, 3);
+  }
+
+  // Player
+  mmCtx.fillStyle = '#3498db';
+  mmCtx.fillRect(Math.floor(player.x / TS * scx) - 2, Math.floor(player.y / TS * scy) - 2, 4, 4);
+}
+
+// ====================== TILE RENDERER ======================
+const tileColors = {
+  0: '#05050a',
+  1: '#1a1a2a',
+  2: '#0d0d18',
+  4: '#1a3a5c',
+  5: '#3a2a1a',
+};
+const wallColors = { top: '#252535', side: '#0a0a18', decor: '#1c1c2c' };
+
+function drawTiles(map, camX, camY) {
+  const startX = Math.floor(camX / TS);
+  const startY = Math.floor(camY / TS);
+  const endX = startX + Math.ceil(W / TS) + 2;
+  const endY = startY + Math.ceil(H / TS) + 2;
+
+  for (let ty = startY; ty < Math.min(endY, DH); ty++) {
+    for (let tx = startX; tx < Math.min(endX, DW); tx++) {
+      if (tx < 0 || ty < 0) continue;
+      const t = map[ty][tx];
+      const sx = tx * TS - camX;
+      const sy = ty * TS - camY;
+
+      if (t === 2) {
+        // Wall with depth effect
+        ctx.fillStyle = '#0d0d18';
+        ctx.fillRect(sx, sy, TS, TS);
+        // top edge highlight if floor below
+        if (ty + 1 < DH && map[ty + 1][tx] === 1) {
+          ctx.fillStyle = '#2a2a3e';
+          ctx.fillRect(sx, sy + TS - 6, TS, 6);
+        }
+        // stone texture dots
+        ctx.fillStyle = '#111120';
+        if ((tx + ty) % 3 === 0) ctx.fillRect(sx + 8, sy + 8, 4, 4);
+        if ((tx * 2 + ty) % 5 === 0) ctx.fillRect(sx + 20, sy + 18, 3, 3);
+      } else if (t === 1) {
+        // Floor tile
+        ctx.fillStyle = '#1a1a2a';
+        ctx.fillRect(sx, sy, TS, TS);
+        // subtle grid
+        ctx.strokeStyle = '#161626';
+        ctx.lineWidth = 0.5;
+        ctx.strokeRect(sx, sy, TS, TS);
+        // occasional floor detail
+        if ((tx * 3 + ty * 7) % 11 === 0) {
+          ctx.fillStyle = '#1d1d30';
+          ctx.fillRect(sx + 6, sy + 6, 20, 20);
+        }
+      } else if (t === 4) {
+        // Stairs
+        ctx.fillStyle = '#1a1a2a';
+        ctx.fillRect(sx, sy, TS, TS);
+        for (let s = 0; s < 4; s++) {
+          ctx.fillStyle = `rgba(52,152,219,${0.1 + s * 0.08})`;
+          ctx.fillRect(sx + s * 4, sy + s * 4 + 4, TS - s * 8, 5);
+        }
+        ctx.strokeStyle = '#3498db';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sx + 2, sy + 2, TS - 4, TS - 4);
+        // pulsing glow
+        const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.003);
+        ctx.fillStyle = `rgba(52,152,219,${pulse * 0.3})`;
+        ctx.fillRect(sx, sy, TS, TS);
+      }
+    }
+  }
+}
+
+// ====================== FLOOR BANNER ======================
+const banner = document.getElementById('floorBanner');
+function showBanner(text) {
+  banner.textContent = text;
+  banner.style.opacity = '1';
+  setTimeout(() => { banner.style.opacity = '0'; }, 2500);
+}
+
+// ====================== GAME STATE ======================
+let state = 'menu';
+let currentFloor = 1;
+let player, enemies, items, dungeon;
+let camX = 0, camY = 0;
+let stairsPos = null;
+let frameId = null;
+
+function spawnEnemiesForFloor(rooms, floor) {
+  const result = [];
+  const types = ['goblin', 'skeleton', 'troll', 'demon'];
+  const weights = [
+    [60,30,5,5], [40,35,15,10], [25,35,25,15],
+    [15,30,30,25], [10,20,30,40]
+  ];
+  const w = weights[Math.min(floor - 1, 4)];
+
+  for (let ri = 1; ri < rooms.length - 1; ri++) {
+    const room = rooms[ri];
+    const count = rng(1 + floor, 2 + floor * 2);
+    for (let i = 0; i < count; i++) {
+      const ex = (room.x + rng(1, room.w - 2) + 0.5) * TS;
+      const ey = (room.y + rng(1, room.h - 2) + 0.5) * TS;
+      // weighted random type
+      const total = w.reduce((s,v) => s+v, 0);
+      let r = Math.random() * total;
+      let ti = 0;
+      for (let j = 0; j < w.length; j++) { r -= w[j]; if (r <= 0) { ti = j; break; } }
+      result.push(new Enemy(ex, ey, types[ti]));
+    }
+  }
+
+  // Boss on floor 5
+  if (floor === 5) {
+    const bossRoom = rooms[rooms.length - 2];
+    const bx = (bossRoom.x + bossRoom.w / 2) * TS;
+    const by = (bossRoom.y + bossRoom.h / 2) * TS;
+    result.push(new Enemy(bx, by, 'dragon'));
+    addMsg('THE DRAGON AWAKENS...', '#e67e22');
+  }
+
+  return result;
+}
+
+function spawnItemsForFloor(rooms, floor) {
+  const result = [];
+  for (let ri = 1; ri < rooms.length; ri++) {
+    const room = rooms[ri];
+    if (Math.random() < 0.55 + floor * 0.05) {
+      const ix = (room.x + rng(1, room.w - 2) + 0.5) * TS;
+      const iy = (room.y + rng(1, room.h - 2) + 0.5) * TS;
+      result.push(new Item(ix, iy, randomItemKey()));
+    }
+  }
+  // Guarantee health potion on every floor
+  const r = rooms[Math.floor(rooms.length / 2)];
+  result.push(new Item((r.x + 1.5) * TS, (r.y + 1.5) * TS, 'healthPotion'));
+  return result;
+}
+
+function initFloor(floor) {
+  dungeon = generateDungeon(floor);
+  const { map, rooms } = dungeon;
+  particles.length = 0;
+
+  // Find stairs tile
+  outer: for (let y = 0; y < DH; y++) {
+    for (let x = 0; x < DW; x++) {
+      if (map[y][x] === 4) { stairsPos = { x: (x + 0.5) * TS, y: (y + 0.5) * TS }; break outer; }
+    }
+  }
+
+  // Player starts in first room
+  const startRoom = rooms[0];
+  const spawnX = (startRoom.x + Math.floor(startRoom.w / 2) + 0.5) * TS;
+  const spawnY = (startRoom.y + Math.floor(startRoom.h / 2) + 0.5) * TS;
+
+  if (!player) {
+    player = new Player(spawnX, spawnY);
+  } else {
+    player.x = spawnX;
+    player.y = spawnY;
+    player.invTimer = 60;
+    player.hitTimer = 0;
+  }
+
+  enemies = spawnEnemiesForFloor(rooms, floor);
+  items = spawnItemsForFloor(rooms, floor);
+
+  showBanner(floor === 5 ? 'FLOOR 5 — DRAGON\'S LAIR' : `FLOOR ${floor}`);
+  addMsg(floor === 5 ? 'Slay the Dragon to win!' : `Floor ${floor} — descend the stairs to proceed.`, '#3498db');
+}
+
+function startGame() {
+  document.getElementById('overlay').classList.add('hidden');
+  state = 'playing';
+  currentFloor = 1;
+  player = null;
+  initFloor(1);
+  if (frameId) cancelAnimationFrame(frameId);
+  gameLoop();
+}
+
+// ====================== FLOOR TRANSITION ======================
+let transitionAlpha = 0;
+let transitioning = false;
+
+function nextFloor() {
+  if (currentFloor >= 5) return;
+  transitioning = true;
+  transitionAlpha = 0;
+  SFX.stairs();
+}
+
+// ====================== VICTORY / GAME OVER ======================
+function showOverlay(title, subtitle, btnText, onBtn) {
+  const ov = document.getElementById('overlay');
+  ov.innerHTML = `
+    <h1>${title}</h1>
+    <div class="subtitle">${subtitle}</div>
+    <div style="margin:16px 0; font-size:13px; color:#aaa;">
+      Score: <span style="color:#2ecc71; font-size:18px">${player ? player.score : 0}</span>
+      &nbsp;&nbsp; Level: <span style="color:#f39c12">${player ? player.level : 1}</span>
+    </div>
+    <button class="btn" onclick="${onBtn}()">${btnText}</button>
+    <div class="controls" style="margin-top:16px">
+      WASD — Move &nbsp;|&nbsp; Space/Z — Attack &nbsp;|&nbsp; Shift — Dodge
+    </div>
+  `;
+  ov.classList.remove('hidden');
+}
+
+function gameOver() {
+  state = 'over';
+  SFX.death();
+  showOverlay('YOU DIED', 'THE DARKNESS CLAIMS YOU', 'TRY AGAIN', 'startGame');
+}
+
+function gameWin() {
+  state = 'win';
+  SFX.win();
+  shake(20);
+  showOverlay('VICTORY!', 'THE DRAGON HAS FALLEN', 'PLAY AGAIN', 'startGame');
+}
+
+// ====================== MAIN GAME LOOP ======================
+function gameLoop() {
+  frameId = requestAnimationFrame(gameLoop);
+  if (state !== 'playing') return;
+
+  // Clear
+  ctx.fillStyle = '#05050a';
+  ctx.fillRect(0, 0, W, H);
+
+  // Camera
+  const targetCamX = player.x - W / 2;
+  const targetCamY = player.y - H / 2;
+  camX = lerp(camX, targetCamX, 0.1);
+  camY = lerp(camY, targetCamY, 0.1);
+  camX = clamp(camX, 0, DW * TS - W);
+  camY = clamp(camY, 0, DH * TS - H);
+
+  updateShake();
+  ctx.save();
+  ctx.translate(Math.round(shakeX), Math.round(shakeY));
+
+  // Draw tiles
+  drawTiles(dungeon.map, camX, camY);
+
+  // Update & draw items
+  for (const item of items) {
+    if (!item.alive) continue;
+    item.update();
+    item.draw(camX, camY);
+  }
+
+  // Update & draw enemies
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    enemies[i].update(player, dungeon.map);
+    if (enemies[i].alive) enemies[i].draw(camX, camY);
+  }
+
+  // Update & draw player
+  player.update(dungeon.map, enemies, items);
+  player.draw(camX, camY);
+
+  // Draw particles
+  drawParticles(camX, camY);
+
+  ctx.restore();
+
+  // Check stairs
+  if (stairsPos && dist(player, stairsPos) < 20 && !transitioning) {
+    if (currentFloor < 5) {
+      nextFloor();
+    }
+  }
+
+  // Check if all enemies dead (on floor 5, trigger win)
+  if (currentFloor === 5 && !transitioning) {
+    const dragonAlive = enemies.some(e => e.boss && e.alive);
+    if (!dragonAlive && enemies.some(e => e.boss)) {
+      setTimeout(gameWin, 500);
+      state = 'cutscene';
+    }
+  }
+
+  // Transition overlay
+  if (transitioning) {
+    transitionAlpha += 0.025;
+    ctx.fillStyle = `rgba(0,0,0,${transitionAlpha})`;
+    ctx.fillRect(0, 0, W, H);
+    if (transitionAlpha >= 1) {
+      transitioning = false;
+      transitionAlpha = 0;
+      currentFloor++;
+      initFloor(currentFloor);
+    }
+  }
+
+  // Fog of war vignette
+  const vignette = ctx.createRadialGradient(W/2, H/2, H*0.3, W/2, H/2, H*0.85);
+  vignette.addColorStop(0, 'transparent');
+  vignette.addColorStop(1, 'rgba(0,0,0,0.75)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, W, H);
+
+  // HUD
+  updateHUD(player);
+  drawMinimap(dungeon.map, player, enemies, items);
+
+  // Cleanup dead
+  for (let i = enemies.length - 1; i >= 0; i--)
+    if (!enemies[i].alive) enemies.splice(i, 1);
+  for (let i = items.length - 1; i >= 0; i--)
+    if (!items[i].alive) items.splice(i, 1);
+  updateParticles();
+
+  // Game over check
+  if (!player.alive) {
+    setTimeout(gameOver, 600);
+    state = 'cutscene';
+  }
+
+  // Clear justPressed each frame
+  Object.keys(justPressed).forEach(k => justPressed[k] = false);
+}
+
+// ====================== INIT ======================
+// Draw static title screen background
+(function drawMenuBg() {
+  ctx.fillStyle = '#08080f';
+  ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 80; i++) {
+    ctx.fillStyle = `rgba(${rng(60,120)},${rng(20,60)},${rng(100,200)},${Math.random()*0.3+0.05})`;
+    ctx.beginPath();
+    ctx.arc(rng(0,W), rng(0,H), rng(1,4), 0, Math.PI*2);
+    ctx.fill();
+  }
+})();
+</script>
+</body>
+</html>
